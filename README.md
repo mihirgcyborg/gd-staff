@@ -51,6 +51,20 @@ Do step 6 on every phone that should share the data. Changes are saved on the ph
 
 **Updating the script later:** paste the new `Code.gs`, then go to **Deploy → Manage deployments → Edit → New version**. That keeps the same URL. Don't delete the tabs.
 
+### Or set it up from the command line (clasp)
+
+Use this if you'd rather not paste code into the editor:
+
+1. Turn on **Google Apps Script API** at https://script.google.com/home/usersettings.
+2. Run `npm i -g @google/clasp` and then `clasp login`.
+3. In a folder outside this repo, add:
+   - `Code.gs`, copied from `apps-script/`;
+   - `Config.gs`, containing `var STAFF_API_TOKEN_CONFIG = '<random 48-char hex>';` (keep it private and out of git);
+   - an `appsscript.json` with `"oauthScopes": ["https://www.googleapis.com/auth/spreadsheets.currentonly"]` and `"webapp": {"executeAs": "USER_DEPLOYING", "access": "ANYONE_ANONYMOUS"}`.
+4. Run `clasp create-script --type sheets --title "Staff Payroll" --rootDir .`. This replaces `appsscript.json`, so put your version back. Then run `clasp push --force` and `clasp create-deployment`.
+5. Open the script editor, pick `authorize` and click **Run**, then allow access. Don't run `setup`: it would make a different token.
+6. To update the script later: `clasp push --force && clasp create-deployment --deploymentId <id>`. Using the same deployment id keeps the same URL.
+
 ### How the sheet is laid out
 
 There is one tab each for Employees, Attendance, Advances, Adjustments, Payroll and Settings, with one row per record.

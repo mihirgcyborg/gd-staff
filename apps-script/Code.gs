@@ -58,6 +58,14 @@ function setup() {
   Logger.log('Access token (enter it in the app Settings): ' + token);
 }
 
+/** Run once from the editor when the project was pushed with clasp: Google
+ *  asks you to allow access, and the tabs are created. The token comes from
+ *  Config.gs, so no setup token is made. */
+function authorize() {
+  Object.keys(TABS).forEach(function (key) { sheet_(key); });
+  Logger.log('Done. The Staff Payroll app can now use this sheet.');
+}
+
 /** Run from the editor if the token leaks: every phone must re-enter the new one. */
 function rotateToken() {
   PropertiesService.getScriptProperties().deleteProperty('STAFF_API_TOKEN');
@@ -203,7 +211,10 @@ function fromCell_(v, type) {
 }
 
 function validToken_(token) {
-  var expected = PropertiesService.getScriptProperties().getProperty('STAFF_API_TOKEN');
+  // The token set by `setup`, or, for a project pushed with clasp, the one in
+  // its Config.gs (`var STAFF_API_TOKEN_CONFIG = '…'`, never committed).
+  var expected = PropertiesService.getScriptProperties().getProperty('STAFF_API_TOKEN') ||
+    (typeof STAFF_API_TOKEN_CONFIG === 'string' && STAFF_API_TOKEN_CONFIG.length >= 24 ? STAFF_API_TOKEN_CONFIG : '');
   return Boolean(expected) && typeof token === 'string' && token === expected;
 }
 

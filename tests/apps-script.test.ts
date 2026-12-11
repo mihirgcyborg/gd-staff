@@ -101,3 +101,21 @@ describe("Apps Script backend", () => {
     expect(s.cells[1][col]).toBe("good cook");
   });
 });
+
+describe("token from Config.gs (clasp setup)", () => {
+  it("accepts the Config.gs token when no setup token exists", () => {
+    const src = readFileSync(new URL("../apps-script/Code.gs", import.meta.url), "utf8");
+    const props = new Map<string, string>();
+    const ctx: Record<string, unknown> = {
+      STAFF_API_TOKEN_CONFIG: "c".repeat(32),
+      PropertiesService: { getScriptProperties: () => ({ getProperty: (k: string) => props.get(k) ?? null }) },
+    };
+    vm.createContext(ctx);
+    vm.runInContext(src, ctx);
+    const valid = ctx.validToken_ as (t: unknown) => boolean;
+    expect(valid("c".repeat(32))).toBe(true);
+    expect(valid("wrong")).toBe(false);
+    ctx.STAFF_API_TOKEN_CONFIG = "short";
+    expect(valid("short")).toBe(false);
+  });
+});
