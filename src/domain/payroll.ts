@@ -119,15 +119,17 @@ export function computePay(data: Data, e: Employee, month: string, today: string
   };
 }
 
-// Records to save when the owner marks a month paid. The advance cut and any
+// Records to save when the owner pays a month. The advance cut and any
 // shortfall become advance entries, so the balance stays one simple sum.
-export function markPaidRecords(f: PayFigures, paidOn: string, paidVia: string, now: string) {
+// paidNow below net keeps the rest with the owner as salary due.
+export function markPaidRecords(f: PayFigures, paidOn: string, paidVia: string, now: string, paidNow: number = f.net) {
+  const held = round2(Math.max(0, Math.min(f.net, f.net - paidNow)));
   const payroll: Payroll = {
     id: payrollId(f.month, f.employeeId), updatedAt: now, deleted: false,
     month: f.month, employeeId: f.employeeId, status: "PAID", recovery: f.recovery,
     salary: f.salary, daily: f.daily, daysInMonth: f.daysInMonth, employedDays: f.employedDays,
     unpaidDays: f.unpaidDays, earned: f.earned, additions: f.additions, deductions: f.deductions,
-    net: f.net, paidOn, paidVia, paidAt: now,
+    net: f.net, held, paidOn, paidVia: held >= f.net && f.net > 0 ? "" : paidVia, paidAt: now,
   };
   const advances: Advance[] = [];
   if (f.recovery > 0)
@@ -140,7 +142,7 @@ export function markPaidRecords(f: PayFigures, paidOn: string, paidVia: string, 
 // Undo a payment: back to draft (keeping the recovery choice), and remove the
 // advance entries that payment created.
 export function undoPaidRecords(p: Payroll, advances: Advance[], now: string) {
-  const payroll: Payroll = { ...p, status: "DRAFT", paidOn: "", paidVia: "", paidAt: "", updatedAt: now };
+  const payroll: Payroll = { ...p, status: "DRAFT", held: 0, paidOn: "", paidVia: "", paidAt: "", updatedAt: now };
   const ids = new Set([recoveryId(p.month, p.employeeId), carryId(p.month, p.employeeId)]);
   const removed = live(advances).filter((a) => ids.has(a.id)).map((a) => ({ ...a, deleted: true, updatedAt: now }));
   return { payroll, advances: removed };

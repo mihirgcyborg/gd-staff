@@ -119,3 +119,21 @@ describe("token from Config.gs (clasp setup)", () => {
     expect(valid("short")).toBe(false);
   });
 });
+
+describe("salary kept with the owner (sheet)", () => {
+  it("stores salary payments and adds the held column to an older Payroll tab", () => {
+    const api = load();
+    // An older Payroll tab without the "held" column.
+    const old = ["id","month","employeeId","status","recovery","salary","daily","daysInMonth","employedDays","unpaidDays","earned","additions","deductions","net","paidOn","paidVia","paidAt","updatedAt","deleted"];
+    api.post({ token: "secret", action: "load" });
+    const tab = api.sheets.get("Payroll")!;
+    tab.cells = [old];
+    const p = { id: "2026-11|E1", month: "2026-11", employeeId: "E1", status: "PAID", recovery: 0, salary: 15000, daily: 500, daysInMonth: 30, employedDays: 30, unpaidDays: 0, earned: 15000, additions: 0, deductions: 0, net: 15000, held: 15000, paidOn: "2026-11-30", paidVia: "", paidAt: "x", updatedAt: "2026-12-01T00:00:00Z", deleted: false };
+    const s = { id: "SAL-1", employeeId: "E1", date: "2026-12-05", amount: 3000, via: "Cash", note: "", updatedAt: "2026-12-05T00:00:00Z", deleted: false };
+    const res = api.post({ token: "secret", action: "push", changes: { payrolls: [p], salaryPayments: [s] } });
+    expect(res.ok).toBe(true);
+    expect(res.data.payrolls[0].held).toBe(15000);
+    expect(res.data.salaryPayments).toEqual([s]);
+    expect(tab.cells[0].slice(-1)).toEqual(["held"]);
+  });
+});

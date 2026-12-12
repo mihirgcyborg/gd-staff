@@ -230,3 +230,8 @@ button.stat { cursor: pointer; }
   .modal { max-height: none; overflow: visible; }
   .nav { display: none; }
 }
+.tag.info { background: var(--off-bg); color: var(--off); }
+.list li.col { flex-direction: column; align-items: stretch; gap: 0; }
+.row-line { display: flex; align-items: center; gap: 12px; }
+.indent { padding: 6px 0 4px 50px; }
+.info-box span { flex: 1; }

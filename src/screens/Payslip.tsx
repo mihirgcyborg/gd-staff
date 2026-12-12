@@ -1,6 +1,7 @@
 import { MessageCircle, Printer } from "lucide-react";
 import { dateLabel, monthLabel, shortDate } from "../domain/dates";
 import { advanceBalance, type PayFigures } from "../domain/payroll";
+import { salaryDue } from "../domain/dues";
 import { useStore } from "../store";
 import type { Employee, Payroll } from "../types";
 import { liveRows, Modal, rupees, setting } from "../ui";
@@ -13,6 +14,8 @@ export function Payslip({ employee, f, record, onClose }: { employee: Employee; 
   const recovery = paid ? record!.recovery : f.recovery;
   const net = paid ? record!.net : f.net;
   const unpaidDays = paid ? record!.unpaidDays : f.unpaidDays;
+  const held = paid ? record!.held || 0 : 0;
+  const dueTotal = salaryDue(data, employee.id);
   const balanceAfter = paid ? advanceBalance(data.advances, employee.id) : f.advanceBefore - f.recovery + f.shortfall;
   const absences = liveRows(data.attendance)
     .filter((a) => a.employeeId === employee.id && a.date.startsWith(f.month) && (a.status === "Absent" || a.status === "Half Day" || a.status === "Paid Off"))
@@ -30,7 +33,8 @@ export function Payslip({ employee, f, record, onClose }: { employee: Employee; 
     ...f.adjustments.map((x) => `${x.kind === "ADD" ? "+" : "−"} ${x.label}: ${rupees(x.amount)}`),
     ...(recovery > 0 ? [`Advance cut: −${rupees(recovery)}`] : []),
     `*Net pay: ${rupees(net)}*`,
-    ...(paid ? [`Paid on ${record!.paidOn} by ${record!.paidVia}`] : []),
+    ...(paid && held < net ? [`Paid ${rupees(net - held)} on ${record!.paidOn} by ${record!.paidVia}`] : []),
+    ...(held > 0 ? [`Kept with owner: ${rupees(held)}`, `Total salary due to you: ${rupees(dueTotal)}`] : []),
     ...(balanceAfter > 0 ? [`Advance still owed: ${rupees(balanceAfter)}`] : []),
   ];
   const digits = employee.phone.replace(/\D/g, "");
@@ -69,7 +73,11 @@ export function Payslip({ employee, f, record, onClose }: { employee: Employee; 
           </tbody>
         </table>
         <p>
-          {paid ? <>Paid on <b>{dateLabel(record!.paidOn)}</b> by <b>{record!.paidVia}</b>.</> : "Not paid yet."}
+          {!paid ? "Not paid yet."
+            : held <= 0 ? <>Paid on <b>{dateLabel(record!.paidOn)}</b> by <b>{record!.paidVia}</b>.</>
+            : held >= net ? <>Whole amount kept with the owner ({dateLabel(record!.paidOn)}).</>
+            : <>Paid <b>{rupees(net - held)}</b> on <b>{dateLabel(record!.paidOn)}</b> by <b>{record!.paidVia}</b>; <b>{rupees(held)}</b> kept with the owner.</>}
+          {held > 0 && <> Total salary due to employee now: <b>{rupees(dueTotal)}</b>.</>}
           {balanceAfter > 0 && <> Advance still owed: <b>{rupees(balanceAfter)}</b>.</>}
         </p>
         {absences.length > 0 && (

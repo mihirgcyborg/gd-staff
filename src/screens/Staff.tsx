@@ -5,7 +5,8 @@ import { advanceBalance, summarizeAttendance } from "../domain/payroll";
 import { newId, save, useStore } from "../store";
 import type { Employee } from "../types";
 import { Avatar, byName, Empty, Field, liveRows, Modal, num, rupees } from "../ui";
-import { AdvanceForm, AdvanceLedger } from "./Advances";
+import { AdvanceForm, AdvanceLedger, DueDetail } from "./Advances";
+import { salaryDue } from "../domain/dues";
 
 export const isCurrent = (e: Employee, today = todayIso()) => !e.deleted && (!e.left || e.left >= today);
 
@@ -65,6 +66,7 @@ function EmployeeDetail({ employee, onClose, staff }: { employee: Employee; onCl
   const month = monthOf(today);
   const a = summarizeAttendance(data.attendance, employee, month, today);
   const balance = advanceBalance(data.advances, employee.id);
+  const due = salaryDue(data, employee.id);
 
   return (
     <Modal title={employee.name} onClose={onClose} wide>
@@ -84,11 +86,18 @@ function EmployeeDetail({ employee, onClose, staff }: { employee: Employee; onCl
         <div className="stat"><small>Absent</small><b>{a.absent}</b></div>
       </div>
       <p className="muted small">This month so far{a.unmarked ? ` · ${a.unmarked} day(s) not marked` : ""}</p>
+      {due !== 0 && <>
+        <div className="section-head">
+          <h3>Salary kept with you: <span className="neg">{rupees(due)}</span></h3>
+          <button className="btn small primary" onClick={() => setAdv("GIVEN")}>Pay</button>
+        </div>
+        <DueDetail employeeId={employee.id} />
+      </>}
       <div className="section-head">
         <h3>Advance balance: <span className={balance > 0 ? "neg" : ""}>{rupees(balance)}</span></h3>
         <div className="head-actions">
           <button className="btn small ghost" onClick={() => setAdv("REPAID")} disabled={balance <= 0}>Paid back</button>
-          <button className="btn small primary" onClick={() => setAdv("GIVEN")}><Plus size={16} /> Advance</button>
+          <button className="btn small primary" onClick={() => setAdv("GIVEN")}><Plus size={16} /> Give money</button>
         </div>
       </div>
       <AdvanceLedger employeeId={employee.id} employees={staff} />
@@ -100,7 +109,8 @@ function EmployeeDetail({ employee, onClose, staff }: { employee: Employee; onCl
 }
 
 export function Staff() {
-  const { employees, advances } = useStore((s) => s.data);
+  const data = useStore((s) => s.data);
+  const { employees, advances } = data;
   const [adding, setAdding] = useState(false);
   const [openId, setOpenId] = useState<string | null>(null);
   const [showPast, setShowPast] = useState(false);
@@ -132,6 +142,7 @@ export function Staff() {
                     <b>{e.name}{!isCurrent(e) && <span className="tag">Left</span>}</b>
                     <small>{e.role || "Staff"} · {rupees(e.salary)}/month</small>
                   </div>
+                  {salaryDue(data, e.id) > 0 && <span className="tag info">Due {rupees(salaryDue(data, e.id))}</span>}
                   {bal > 0 && <span className="tag warn">Advance {rupees(bal)}</span>}
                 </li>
               );

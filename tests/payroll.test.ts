@@ -8,10 +8,10 @@ const emp = (over: Partial<Employee> = {}): Employee => ({
 });
 const att = (date: string, status: AttendanceStatus, employeeId = "E1"): Attendance => ({ id: attendanceId(employeeId, date), updatedAt: T, employeeId, date, status, reason: "" });
 const adv = (kind: Advance["kind"], amount: number, id = `a${Math.random()}`): Advance => ({ id, updatedAt: T, employeeId: "E1", date: "2026-11-02", kind, amount, note: "", month: "" });
-const data = (over: Partial<Data> = {}): Data => ({ employees: [emp()], attendance: [], advances: [], adjustments: [], payrolls: [], settings: [], ...over });
+const data = (over: Partial<Data> = {}): Data => ({ employees: [emp()], attendance: [], advances: [], adjustments: [], payrolls: [], salaryPayments: [], settings: [], ...over });
 const draft = (recovery: number): Payroll => ({
   id: payrollId("2026-11", "E1"), updatedAt: T, month: "2026-11", employeeId: "E1", status: "DRAFT", recovery,
-  salary: 0, daily: 0, daysInMonth: 0, employedDays: 0, unpaidDays: 0, earned: 0, additions: 0, deductions: 0, net: 0, paidOn: "", paidVia: "", paidAt: "",
+  salary: 0, daily: 0, daysInMonth: 0, employedDays: 0, unpaidDays: 0, earned: 0, additions: 0, deductions: 0, net: 0, held: 0, paidOn: "", paidVia: "", paidAt: "",
 });
 const AFTER = "2027-01-01"; // "today" after the month, so every day counts as past
 

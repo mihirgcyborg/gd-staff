@@ -71,9 +71,21 @@ export interface Payroll extends Base {
   additions: number;
   deductions: number;
   net: number;
+  // Part of net NOT handed over at payment: kept with the owner and added to
+  // the employee's salary due. 0 = paid in full.
+  held: number;
   paidOn: string;
   paidVia: string; // Cash · UPI · Bank
   paidAt: string;
+}
+
+// Money handed to an employee out of salary they kept with the owner.
+export interface SalaryPayment extends Base {
+  employeeId: string;
+  date: string;
+  amount: number;
+  via: string; // Cash · UPI · Bank
+  note: string;
 }
 
 export interface Setting extends Base {
@@ -87,8 +99,9 @@ export interface Data {
   advances: Advance[];
   adjustments: Adjustment[];
   payrolls: Payroll[];
+  salaryPayments: SalaryPayment[];
   settings: Setting[];
 }
 
 export type Collection = keyof Data;
-export const COLLECTIONS: Collection[] = ["employees", "attendance", "advances", "adjustments", "payrolls", "settings"];
+export const COLLECTIONS: Collection[] = ["employees", "attendance", "advances", "adjustments", "payrolls", "salaryPayments", "settings"];

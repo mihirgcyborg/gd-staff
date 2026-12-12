@@ -1,6 +1,7 @@
 import { AlertTriangle, CalendarCheck2, HandCoins, Users, WalletCards } from "lucide-react";
 import { monthLabel, monthOf, shiftMonth, todayIso } from "../domain/dates";
 import { advanceBalance, computePay, isEmployedIn } from "../domain/payroll";
+import { salaryDue } from "../domain/dues";
 import { useStore } from "../store";
 import { Avatar, byName, Empty, liveRows, rupees, setting } from "../ui";
 import { isCurrent } from "./Staff";
@@ -19,6 +20,8 @@ export function Dashboard({ go }: { go: (t: Tab) => void }) {
   const away = working.filter((e) => ["Absent", "Paid Off"].includes(todays.get(e.id)?.status ?? ""));
   const owing = liveRows(data.employees).map((e) => ({ e, bal: advanceBalance(data.advances, e.id) })).filter((x) => x.bal > 0).sort((a, b) => b.bal - a.bal);
   const advTotal = owing.reduce((s, x) => s + x.bal, 0);
+  const dues = liveRows(data.employees).map((e) => ({ e, due: salaryDue(data, e.id) })).filter((x) => x.due > 0).sort((a, b) => b.due - a.due);
+  const dueTotal = dues.reduce((s, x) => s + x.due, 0);
   const sofar = staff.filter((e) => isEmployedIn(e, month)).reduce((s, e) => s + computePay(data, e, month, today).earned, 0);
   const lastStaff = liveRows(data.employees).filter((e) => isEmployedIn(e, lastMonth));
   const paidIds = new Set(liveRows(data.payrolls).filter((p) => p.month === lastMonth && p.status === "PAID").map((p) => p.employeeId));
@@ -60,6 +63,7 @@ export function Dashboard({ go }: { go: (t: Tab) => void }) {
       <div className="stats">
         <button className="stat" onClick={() => go("attendance")}><small>Working today</small><b>{working.length - away.length}/{working.length}</b></button>
         <button className="stat" onClick={() => go("payroll")}><small>{monthLabel(month)} salary (if no more leave)</small><b>{rupees(sofar)}</b></button>
+        <button className="stat" onClick={() => go("advances")}><small>Salary kept with you</small><b>{rupees(dueTotal)}</b></button>
         <button className="stat" onClick={() => go("advances")}><small>Advances owed</small><b>{rupees(advTotal)}</b></button>
       </div>
 
@@ -74,6 +78,15 @@ export function Dashboard({ go }: { go: (t: Tab) => void }) {
           </ul>
         ) : <Empty>{unmarked.length === working.length ? "Attendance not marked yet." : "Everyone marked is working."}</Empty>}
       </section>
+
+      {dues.length > 0 && (
+        <section className="card">
+          <div className="section-head"><h3>Salary kept with you</h3><b>{rupees(dueTotal)}</b></div>
+          <ul className="list">
+            {dues.slice(0, 6).map(({ e, due }) => <li key={e.id} className="clickable" onClick={() => go("advances")}><Avatar name={e.name} /><div className="grow"><b>{e.name}</b><small>{e.role}</small></div><span className="amt neg">{rupees(due)}</span></li>)}
+          </ul>
+        </section>
+      )}
 
       <section className="card">
         <div className="section-head"><h3>Advances owed</h3><button className="btn small ghost" onClick={() => go("advances")}><HandCoins size={14} /> Open</button></div>

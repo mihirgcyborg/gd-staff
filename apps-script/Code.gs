@@ -16,7 +16,8 @@ var TABS = {
   attendance: { title: 'Attendance', cols: [['id','t'],['employeeId','t'],['date','t'],['status','t'],['reason','t']] },
   advances: { title: 'Advances', cols: [['id','t'],['employeeId','t'],['date','t'],['kind','t'],['amount','n'],['note','t'],['month','t']] },
   adjustments: { title: 'Adjustments', cols: [['id','t'],['employeeId','t'],['month','t'],['kind','t'],['label','t'],['amount','n']] },
-  payrolls: { title: 'Payroll', cols: [['id','t'],['month','t'],['employeeId','t'],['status','t'],['recovery','n'],['salary','n'],['daily','n'],['daysInMonth','n'],['employedDays','n'],['unpaidDays','n'],['earned','n'],['additions','n'],['deductions','n'],['net','n'],['paidOn','t'],['paidVia','t'],['paidAt','t']] },
+  payrolls: { title: 'Payroll', cols: [['id','t'],['month','t'],['employeeId','t'],['status','t'],['recovery','n'],['salary','n'],['daily','n'],['daysInMonth','n'],['employedDays','n'],['unpaidDays','n'],['earned','n'],['additions','n'],['deductions','n'],['net','n'],['paidOn','t'],['paidVia','t'],['paidAt','t'],['held','n']] },
+  salaryPayments: { title: 'Salary Payments', cols: [['id','t'],['employeeId','t'],['date','t'],['amount','n'],['via','t'],['note','t']] },
   settings: { title: 'Settings', cols: [['id','t'],['value','t']] }
 };
 var TAIL = [['updatedAt','t'],['deleted','b']];

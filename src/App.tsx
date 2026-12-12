@@ -12,7 +12,7 @@ const TABS: { id: Tab; label: string; icon: typeof Users }[] = [
   { id: "home", label: "Home", icon: LayoutDashboard },
   { id: "attendance", label: "Attendance", icon: CalendarCheck2 },
   { id: "payroll", label: "Payroll", icon: WalletCards },
-  { id: "advances", label: "Advances", icon: HandCoins },
+  { id: "advances", label: "Balances", icon: HandCoins },
   { id: "staff", label: "Staff", icon: Users },
   { id: "settings", label: "Settings", icon: Cog },
 ];

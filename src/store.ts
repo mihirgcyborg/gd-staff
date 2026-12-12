@@ -20,7 +20,7 @@ export interface State {
   lastSync: string;
 }
 
-const empty = (): Data => ({ employees: [], attendance: [], advances: [], adjustments: [], payrolls: [], settings: [] });
+const empty = (): Data => ({ employees: [], attendance: [], advances: [], adjustments: [], payrolls: [], salaryPayments: [], settings: [] });
 
 function read<T>(key: string, fallback: T): T {
   try {

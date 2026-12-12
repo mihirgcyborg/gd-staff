@@ -1,4 +1,5 @@
-import { AlertTriangle, CheckCircle2, ChevronLeft, ChevronRight, FileText, Minus, Plus, Trash2, Undo2 } from "lucide-react";
+import { AlertTriangle, CheckCircle2, ChevronLeft, ChevronRight, FileText, Minus, PiggyBank, Plus, Trash2, Undo2 } from "lucide-react";
+import { salaryDue } from "../domain/dues";
 import { Fragment, useMemo, useState } from "react";
 import { monthLabel, monthOf, shiftMonth, todayIso } from "../domain/dates";
 import { computePay, isEmployedIn, isStale, markPaidRecords, payrollId, undoPaidRecords, type PayFigures } from "../domain/payroll";
@@ -9,7 +10,7 @@ import { Payslip } from "./Payslip";
 
 const blankPayroll = (month: string, employeeId: string): PayrollRec => ({
   id: payrollId(month, employeeId), updatedAt: "", month, employeeId, status: "DRAFT", recovery: -1,
-  salary: 0, daily: 0, daysInMonth: 0, employedDays: 0, unpaidDays: 0, earned: 0, additions: 0, deductions: 0, net: 0, paidOn: "", paidVia: "", paidAt: "",
+  salary: 0, daily: 0, daysInMonth: 0, employedDays: 0, unpaidDays: 0, earned: 0, additions: 0, deductions: 0, net: 0, held: 0, paidOn: "", paidVia: "", paidAt: "",
 });
 
 function defaultMonth(): string {
@@ -46,11 +47,17 @@ function AdjustmentForm({ employee, month, kind, onClose }: { employee: Employee
 }
 
 function PayModal({ employee, f, onClose }: { employee: Employee; f: PayFigures; onClose: () => void }) {
+  const data = useStore((s) => s.data);
   const [paidOn, setPaidOn] = useState(todayIso());
   const [via, setVia] = useState("Cash");
+  const [nowText, setNowText] = useState(String(f.net));
+  const paidNow = Math.min(f.net, Math.max(0, num(nowText)));
+  const held = Math.round((f.net - paidNow) * 100) / 100;
+  const dueBefore = salaryDue(data, employee.id);
   function submit(e: React.FormEvent) {
     e.preventDefault();
-    const { payroll, advances } = markPaidRecords(f, paidOn, via, new Date().toISOString());
+    if (held > 0 && !confirm(`Keep ${rupees(held)} of ${employee.name}'s ${monthLabel(f.month)} salary with you? Salary due becomes ${rupees(dueBefore + held)}.`)) return;
+    const { payroll, advances } = markPaidRecords(f, paidOn, via, new Date().toISOString(), paidNow);
     saveMany({ payrolls: [payroll], advances });
     onClose();
   }
@@ -60,20 +67,30 @@ function PayModal({ employee, f, onClose }: { employee: Employee; f: PayFigures;
         <div className="pay-summary">
           <div><span>{monthLabel(f.month)} salary</span><b>{rupees(f.available)}</b></div>
           {f.recovery > 0 && <div><span>Advance cut</span><b>−{rupees(f.recovery)}</b></div>}
-          <div className="total"><span>Pay now</span><b>{rupees(f.net)}</b></div>
+          <div className="total"><span>Net pay</span><b>{rupees(f.net)}</b></div>
           {f.advanceBefore - f.recovery + f.shortfall > 0 && <div className="muted"><span>Advance still owed after this</span><b>{rupees(f.advanceBefore - f.recovery + f.shortfall)}</b></div>}
         </div>
         {f.attendance.unmarked > 0 && <p className="warn-box"><AlertTriangle size={16} /> {f.attendance.unmarked} day(s) not marked. They are paid as worked.</p>}
-        <div className="row2">
-          <Field label="Paid on"><input type="date" value={paidOn} onChange={(e) => setPaidOn(e.target.value)} required /></Field>
-          <Field label="Paid by">
-            <div className="seg">{["Cash", "UPI", "Bank"].map((v) => <button type="button" key={v} className={via === v ? "on" : ""} onClick={() => setVia(v)}>{v}</button>)}</div>
-          </Field>
+        <Field label="Amount paid now (₹)">
+          <input inputMode="decimal" value={nowText} onChange={(e) => setNowText(e.target.value.replace(/[^\d.]/g, ""))} />
+        </Field>
+        <div className="chips">
+          <button type="button" className={`chip ${paidNow === f.net ? "on" : ""}`} onClick={() => setNowText(String(f.net))}>Pay full {rupees(f.net)}</button>
+          <button type="button" className={`chip ${paidNow === 0 ? "on" : ""}`} onClick={() => setNowText("0")}>Keep all with me</button>
         </div>
-        {employee.upi && via === "UPI" && <p className="muted small">UPI: <b>{employee.upi}</b></p>}
+        {held > 0 && <p className="info-box"><span>{rupees(held)} stays with you as salary due. {employee.name}'s total salary due becomes <b>{rupees(dueBefore + held)}</b>.</span></p>}
+        <div className="row2">
+          <Field label={paidNow > 0 ? "Paid on" : "Date"}><input type="date" value={paidOn} onChange={(e) => setPaidOn(e.target.value)} required /></Field>
+          {paidNow > 0 && (
+            <Field label="Paid by">
+              <div className="seg">{["Cash", "UPI", "Bank"].map((v) => <button type="button" key={v} className={via === v ? "on" : ""} onClick={() => setVia(v)}>{v}</button>)}</div>
+            </Field>
+          )}
+        </div>
+        {employee.upi && via === "UPI" && paidNow > 0 && <p className="muted small">UPI: <b>{employee.upi}</b></p>}
         <div className="actions">
           <button type="button" className="btn ghost" onClick={onClose}>Cancel</button>
-          <button className="btn primary">Mark paid</button>
+          <button className="btn primary">{paidNow === 0 && f.net > 0 ? "Keep with me" : held > 0 ? "Save part payment" : "Mark paid"}</button>
         </div>
       </form>
     </Modal>
@@ -109,7 +126,8 @@ function RecoveryInput({ f, record }: { f: PayFigures; record?: PayrollRec }) {
 }
 
 function PayCard({ employee, f, record, onPayslip }: { employee: Employee; f: PayFigures; record?: PayrollRec; onPayslip: () => void }) {
-  const advances = useStore((s) => s.data.advances);
+  const data = useStore((s) => s.data);
+  const advances = data.advances;
   const [adj, setAdj] = useState<AdjustmentKind | null>(null);
   const [paying, setPaying] = useState(false);
   const paid = record?.status === "PAID";
@@ -117,6 +135,11 @@ function PayCard({ employee, f, record, onPayslip }: { employee: Employee; f: Pa
   const a = f.attendance;
 
   function undo() {
+    const due = salaryDue(data, employee.id);
+    if (record!.held > 0 && due - record!.held < 0) {
+      alert(`Can't undo: ${rupees(record!.held - due)} of this month's kept salary has already been paid out of salary due. Delete those salary-due payments first (Balances screen).`);
+      return;
+    }
     if (!confirm(`Undo the ${monthLabel(f.month)} payment to ${employee.name}? The month goes back to unpaid and its advance cut is reversed.`)) return;
     const r = undoPaidRecords(record!, advances, new Date().toISOString());
     saveMany({ payrolls: [r.payroll], advances: r.advances });
@@ -126,7 +149,10 @@ function PayCard({ employee, f, record, onPayslip }: { employee: Employee; f: Pa
     <article className={`card pay-card ${paid ? "paid" : ""}`}>
       <div className="pay-head">
         <div className="grow"><b>{employee.name}</b><small>{employee.role || "Staff"} · {rupees(employee.salary)}/month</small></div>
-        {paid ? <span className="tag ok"><CheckCircle2 size={14} /> Paid {record!.paidOn.slice(8)}/{record!.paidOn.slice(5, 7)} · {record!.paidVia}</span> : <span className="tag">Not paid</span>}
+        {!paid ? <span className="tag">Not paid</span>
+          : record!.held <= 0 ? <span className="tag ok"><CheckCircle2 size={14} /> Paid {record!.paidOn.slice(8)}/{record!.paidOn.slice(5, 7)} · {record!.paidVia}</span>
+          : record!.held >= record!.net ? <span className="tag info"><PiggyBank size={14} /> Kept with owner</span>
+          : <span className="tag info"><PiggyBank size={14} /> Paid {rupees(record!.net - record!.held)} · kept {rupees(record!.held)}</span>}
       </div>
 
       <div className="att-summary">
@@ -152,6 +178,7 @@ function PayCard({ employee, f, record, onPayslip }: { employee: Employee; f: Pa
         ))}
         {f.advanceBefore > 0 && <><dt>Advance owed</dt><dd>{rupees(f.advanceBefore)}</dd></>}
         {paid && record!.recovery > 0 && <><dt>Advance cut</dt><dd>−{rupees(record!.recovery)}</dd></>}
+        {paid && record!.held > 0 && <><dt>Kept with owner</dt><dd>{rupees(record!.held)}</dd></>}
       </dl>
 
       {!paid && f.maxRecovery > 0 && <RecoveryInput key={`${f.recovery}`} f={f} record={record} />}
@@ -168,7 +195,7 @@ function PayCard({ employee, f, record, onPayslip }: { employee: Employee; f: Pa
         <button className="btn small ghost" onClick={onPayslip}><FileText size={14} /> Payslip</button>
         {paid
           ? <button className="btn small ghost" onClick={undo}><Undo2 size={14} /> Undo</button>
-          : <button className="btn small primary" onClick={() => setPaying(true)}>Mark paid</button>}
+          : <button className="btn small primary" onClick={() => setPaying(true)}>Pay salary</button>}
       </div>
       {adj && <AdjustmentForm employee={employee} month={f.month} kind={adj} onClose={() => setAdj(null)} />}
       {paying && <PayModal employee={employee} f={f} onClose={() => setPaying(false)} />}
@@ -187,6 +214,7 @@ export function Payroll() {
   const netOf = (x: (typeof rows)[number]) => (x.r?.status === "PAID" ? x.r.net : x.f.net);
   const total = rows.reduce((s, x) => s + netOf(x), 0);
   const paidTotal = rows.filter((x) => x.r?.status === "PAID").reduce((s, x) => s + netOf(x), 0);
+  const keptTotal = rows.reduce((s, x) => s + (x.r?.status === "PAID" ? x.r.held || 0 : 0), 0);
   const paidCount = rows.filter((x) => x.r?.status === "PAID").length;
   const slip = rows.find((x) => x.e.id === slipFor);
 
@@ -203,8 +231,9 @@ export function Payroll() {
       {month === monthOf(today) && <p className="info-box">This month isn't over yet. Figures so far, with unmarked future days not counted.</p>}
       <div className="stats">
         <div className="stat"><small>Total net pay</small><b>{rupees(total)}</b></div>
-        <div className="stat"><small>Paid</small><b>{paidCount}/{rows.length}</b></div>
-        <div className="stat"><small>Still to pay</small><b>{rupees(Math.round((total - paidTotal) * 100) / 100)}</b></div>
+        <div className="stat"><small>Done</small><b>{paidCount}/{rows.length}</b></div>
+        <div className="stat"><small>Not done yet</small><b>{rupees(Math.round((total - paidTotal) * 100) / 100)}</b></div>
+        {keptTotal > 0 && <div className="stat"><small>Kept with you</small><b>{rupees(keptTotal)}</b></div>}
       </div>
       {rows.length ? (
         <div className="pay-grid">
