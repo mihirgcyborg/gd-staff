@@ -6,6 +6,7 @@ import { newId, save, useStore } from "../store";
 import type { Employee } from "../types";
 import { Avatar, byName, Empty, Field, liveRows, Modal, num, rupees } from "../ui";
 import { AdvanceForm, AdvanceLedger, DueDetail, PayKeptForm } from "./Advances";
+import { LeaveModal } from "./Leave";
 import { salaryDue } from "../domain/dues";
 
 export const isCurrent = (e: Employee, today = todayIso()) => !e.deleted && (!e.left || e.left >= today);
@@ -63,6 +64,7 @@ function EmployeeDetail({ employee, onClose, staff }: { employee: Employee; onCl
   const [edit, setEdit] = useState(false);
   const [adv, setAdv] = useState<null | "GIVEN" | "REPAID">(null);
   const [payKept, setPayKept] = useState(false);
+  const [leave, setLeave] = useState(false);
   const today = todayIso();
   const month = monthOf(today);
   const a = summarizeAttendance(data.attendance, employee, month, today);
@@ -78,6 +80,7 @@ function EmployeeDetail({ employee, onClose, staff }: { employee: Employee; onCl
           <small>{rupees(employee.salary)}/month · joined {employee.joined}{employee.left && ` · left ${employee.left}`}</small>
           {employee.phone && <a className="link" href={`tel:${employee.phone}`}><Phone size={14} /> {employee.phone}</a>}
         </div>
+        <button className="btn ghost small" onClick={() => setLeave(true)}>Mark leave</button>
         <button className="btn ghost small" onClick={() => setEdit(true)}><Pencil size={16} /> Edit</button>
       </div>
       <div className="stats">
@@ -104,6 +107,7 @@ function EmployeeDetail({ employee, onClose, staff }: { employee: Employee; onCl
       <AdvanceLedger employeeId={employee.id} employees={staff} />
       {employee.notes && <p className="muted">{employee.notes}</p>}
       {edit && <EmployeeForm employee={employee} onClose={() => setEdit(false)} />}
+      {leave && <LeaveModal employees={staff} employeeId={employee.id} onClose={() => setLeave(false)} />}
       {payKept && <PayKeptForm employees={staff} employeeId={employee.id} onClose={() => setPayKept(false)} />}
       {adv && <AdvanceForm employees={staff} employeeId={employee.id} kind={adv} onClose={() => setAdv(null)} />}
     </Modal>

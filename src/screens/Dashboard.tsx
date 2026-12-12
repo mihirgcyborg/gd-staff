@@ -2,6 +2,8 @@ import { AlertTriangle, CalendarCheck2, HandCoins, Users, WalletCards } from "lu
 import { monthLabel, monthOf, shiftMonth, todayIso } from "../domain/dates";
 import { advanceBalance, computePay, isEmployedIn } from "../domain/payroll";
 import { salaryDue } from "../domain/dues";
+import { leaveUntil } from "../domain/leave";
+import { shortDate } from "../domain/dates";
 import { useStore } from "../store";
 import { Avatar, byName, Empty, liveRows, rupees, setting } from "../ui";
 import { isCurrent } from "./Staff";
@@ -73,7 +75,8 @@ export function Dashboard({ go }: { go: (t: Tab) => void }) {
           <ul className="list">
             {away.map((e) => {
               const a = todays.get(e.id)!;
-              return <li key={e.id}><Avatar name={e.name} /><div className="grow"><b>{e.name}</b><small>{a.status}{a.reason ? ` · ${a.reason}` : ""}</small></div></li>;
+              const till = leaveUntil(data.attendance, e.id, today);
+              return <li key={e.id}><Avatar name={e.name} /><div className="grow"><b>{e.name}</b><small>{a.status}{a.reason ? ` · ${a.reason}` : ""}</small></div>{till && till > today && <span className="tag info">Till {shortDate(till)}</span>}</li>;
             })}
           </ul>
         ) : <Empty>{unmarked.length === working.length ? "Attendance not marked yet." : "Everyone marked is working."}</Empty>}

@@ -1,5 +1,6 @@
-import { CalendarDays, CheckCheck, ChevronLeft, ChevronRight, List } from "lucide-react";
-import { useMemo, useState } from "react";
+import { CalendarDays, CalendarOff, CheckCheck, ChevronLeft, ChevronRight, List, PartyPopper } from "lucide-react";
+import { HolidayModal, LeaveModal } from "./Leave";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { dateLabel, monthDates, monthLabel, monthOf, shiftDate, shiftMonth, todayIso } from "../domain/dates";
 import { attendanceId, employedDates, isEmployedIn } from "../domain/payroll";
 import { save, useStore } from "../store";
@@ -44,6 +45,8 @@ function ReasonModal({ employee, date, current, onClose }: { employee: Employee;
 function DayView({ date, setDate, staff, attendance }: { date: string; setDate: (d: string) => void; staff: Employee[]; attendance: Att[] }) {
   const [absentFor, setAbsentFor] = useState<Employee | null>(null);
   const today = todayIso();
+  const maxDate = shiftDate(today, 60);
+  const future = date > today;
   const working = staff.filter((e) => (!e.joined || e.joined <= date) && (!e.left || e.left >= date));
   const byEmp = new Map(liveRows(attendance).filter((a) => a.date === date).map((a) => [a.employeeId, a]));
   const unmarked = working.filter((e) => !byEmp.has(e.id));
@@ -68,10 +71,10 @@ function DayView({ date, setDate, staff, attendance }: { date: string; setDate: 
         <button className="icon-btn" onClick={() => setDate(shiftDate(date, -1))} aria-label="Previous day"><ChevronLeft /></button>
         <label className="date-pick">
           <b>{date === today ? "Today" : dateLabel(date)}</b>
-          {date === today && <small>{dateLabel(date)}</small>}
-          <input type="date" value={date} max={today} onChange={(e) => e.target.value && setDate(e.target.value)} />
+          {date === today ? <small>{dateLabel(date)}</small> : future ? <small>Upcoming</small> : null}
+          <input type="date" value={date} max={maxDate} onChange={(e) => e.target.value && setDate(e.target.value)} />
         </label>
-        <button className="icon-btn" onClick={() => setDate(shiftDate(date, 1))} disabled={date >= today} aria-label="Next day"><ChevronRight /></button>
+        <button className="icon-btn" onClick={() => setDate(shiftDate(date, 1))} disabled={date >= maxDate} aria-label="Next day"><ChevronRight /></button>
       </div>
       <div className="count-row">
         {counts.map((c) => <span key={c.s} className={`pill ${c.cls}`}>{c.s} {c.n}</span>)}
@@ -87,7 +90,7 @@ function DayView({ date, setDate, staff, attendance }: { date: string; setDate: 
                   <Avatar name={e.name} />
                   <div className="grow">
                     <b>{e.name}</b>
-                    <small>{cur?.status === "Absent" ? <button className="link" onClick={() => setAbsentFor(e)}>{cur.reason || "No reason"} · edit</button> : e.role}</small>
+                    <small>{cur?.status === "Absent" ? <button className="link" onClick={() => setAbsentFor(e)}>{cur.reason || "No reason"} · edit</button> : cur?.status === "Paid Off" && cur.reason ? cur.reason : e.role}</small>
                   </div>
                   <div className="att-btns" role="group" aria-label={`Attendance for ${e.name}`}>
                     {STATUSES.map((x) => (
@@ -100,7 +103,7 @@ function DayView({ date, setDate, staff, attendance }: { date: string; setDate: 
           </ul>
         ) : <Empty>Nobody was working on this date.</Empty>}
       </section>
-      {unmarked.length > 0 && (
+      {unmarked.length > 0 && !future && (
         <button className="btn primary block" onClick={allPresent}><CheckCheck size={18} /> Mark the other {unmarked.length} Present</button>
       )}
       <p className="muted small legend">P Present · ½ Half day (half pay) · Off Paid off (full pay) · A Absent (no pay)</p>
@@ -114,18 +117,24 @@ function MonthView({ month, setMonth, staff, attendance, openDay }: { month: str
   const dates = monthDates(month);
   const people = staff.filter((e) => isEmployedIn(e, month));
   const map = new Map(liveRows(attendance).filter((a) => monthOf(a.date) === month).map((a) => [`${a.employeeId}|${a.date}`, a]));
+  const scroller = useRef<HTMLElement>(null);
+  useEffect(() => {
+    // Start with today in view (a few days before it showing too).
+    const el = scroller.current, th = el?.querySelector<HTMLElement>("th.today");
+    if (el && th) el.scrollLeft = Math.max(0, th.offsetLeft - 110 - 4 * th.offsetWidth);
+  }, [month]);
   return (
     <>
       <div className="date-nav">
         <button className="icon-btn" onClick={() => setMonth(shiftMonth(month, -1))} aria-label="Previous month"><ChevronLeft /></button>
         <b>{monthLabel(month)}</b>
-        <button className="icon-btn" onClick={() => setMonth(shiftMonth(month, 1))} disabled={month >= monthOf(today)} aria-label="Next month"><ChevronRight /></button>
+        <button className="icon-btn" onClick={() => setMonth(shiftMonth(month, 1))} disabled={month >= shiftMonth(monthOf(today), 2)} aria-label="Next month"><ChevronRight /></button>
       </div>
-      <section className="card scroll-x">
+      <section className="card scroll-x" ref={scroller}>
         {people.length ? (
           <table className="grid">
             <thead>
-              <tr><th className="sticky">Name</th>{dates.map((d) => <th key={d} className={d === today ? "today" : ""}><button className="link" onClick={() => openDay(d)} disabled={d > today}>{Number(d.slice(8))}</button></th>)}</tr>
+              <tr><th className="sticky">Name</th>{dates.map((d) => <th key={d} className={d === today ? "today" : ""}><button className="link" onClick={() => openDay(d)} disabled={d > shiftDate(today, 60)}>{Number(d.slice(8))}</button></th>)}</tr>
             </thead>
             <tbody>
               {people.map((e) => {
@@ -145,7 +154,7 @@ function MonthView({ month, setMonth, staff, attendance, openDay }: { month: str
           </table>
         ) : <Empty>No staff this month.</Empty>}
       </section>
-      <p className="muted small legend">Tap a date to mark that day. Red outline = not marked yet.</p>
+      <p className="muted small legend">Tap a date to mark that day. Red outline = not marked yet. Off = paid off or holiday.</p>
     </>
   );
 }
@@ -156,10 +165,15 @@ export function Attendance() {
   const [date, setDate] = useState(todayIso());
   const [month, setMonth] = useState(monthOf(todayIso()));
   const staff = useMemo(() => liveRows(employees).sort(byName), [employees]);
+  const [modal, setModal] = useState<null | "leave" | "holiday">(null);
   return (
     <div className="page">
       <header className="page-head">
         <h1>Attendance</h1>
+        <div className="head-actions">
+          <button className="btn small ghost" onClick={() => setModal("leave")}><CalendarOff size={16} /> Mark leave</button>
+          <button className="btn small ghost" onClick={() => setModal("holiday")}><PartyPopper size={16} /> Holiday</button>
+        </div>
         <div className="seg">
           <button className={view === "day" ? "on" : ""} onClick={() => setView("day")}><List size={16} /> Day</button>
           <button className={view === "month" ? "on" : ""} onClick={() => { setMonth(monthOf(date)); setView("month"); }}><CalendarDays size={16} /> Month</button>
@@ -168,6 +182,8 @@ export function Attendance() {
       {view === "day"
         ? <DayView date={date} setDate={setDate} staff={staff} attendance={attendance} />
         : <MonthView month={month} setMonth={setMonth} staff={staff} attendance={attendance} openDay={(d) => { setDate(d); setView("day"); }} />}
+      {modal === "leave" && <LeaveModal employees={staff.filter((e) => !e.left || e.left >= todayIso())} onClose={() => setModal(null)} />}
+      {modal === "holiday" && <HolidayModal employees={staff} onClose={() => setModal(null)} />}
     </div>
   );
 }

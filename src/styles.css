@@ -235,3 +235,6 @@ button.stat { cursor: pointer; }
 .row-line { display: flex; align-items: center; gap: 12px; }
 .indent { padding: 6px 0 4px 50px; }
 .info-box span { flex: 1; }
+.check { display: flex; gap: 10px; align-items: flex-start; font-size: 0.9rem; cursor: pointer; }
+.check input { width: 20px; height: 20px; margin-top: 1px; flex: none; accent-color: var(--brand); }
+.pay-summary small { display: block; }
