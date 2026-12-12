@@ -33,10 +33,3 @@ export function dueBreakdown(data: Pick<Data, "payrolls" | "salaryPayments">, em
   }
   return { months, payments };
 }
-
-// Money handed to someone who has salary due comes out of that first; only
-// the part above it is a new advance.
-export function splitMoney(amount: number, due: number): { fromDue: number; advance: number } {
-  const fromDue = round2(Math.max(0, Math.min(amount, due)));
-  return { fromDue, advance: round2(amount - fromDue) };
-}

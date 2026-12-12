@@ -5,7 +5,7 @@ import { advanceBalance, summarizeAttendance } from "../domain/payroll";
 import { newId, save, useStore } from "../store";
 import type { Employee } from "../types";
 import { Avatar, byName, Empty, Field, liveRows, Modal, num, rupees } from "../ui";
-import { AdvanceForm, AdvanceLedger, DueDetail } from "./Advances";
+import { AdvanceForm, AdvanceLedger, DueDetail, PayKeptForm } from "./Advances";
 import { salaryDue } from "../domain/dues";
 
 export const isCurrent = (e: Employee, today = todayIso()) => !e.deleted && (!e.left || e.left >= today);
@@ -62,6 +62,7 @@ function EmployeeDetail({ employee, onClose, staff }: { employee: Employee; onCl
   const data = useStore((s) => s.data);
   const [edit, setEdit] = useState(false);
   const [adv, setAdv] = useState<null | "GIVEN" | "REPAID">(null);
+  const [payKept, setPayKept] = useState(false);
   const today = todayIso();
   const month = monthOf(today);
   const a = summarizeAttendance(data.attendance, employee, month, today);
@@ -89,7 +90,7 @@ function EmployeeDetail({ employee, onClose, staff }: { employee: Employee; onCl
       {due !== 0 && <>
         <div className="section-head">
           <h3>Salary kept with you: <span className="neg">{rupees(due)}</span></h3>
-          <button className="btn small primary" onClick={() => setAdv("GIVEN")}>Pay</button>
+          <button className="btn small ghost" onClick={() => setPayKept(true)} disabled={due <= 0}>Pay out</button>
         </div>
         <DueDetail employeeId={employee.id} />
       </>}
@@ -97,12 +98,13 @@ function EmployeeDetail({ employee, onClose, staff }: { employee: Employee; onCl
         <h3>Advance balance: <span className={balance > 0 ? "neg" : ""}>{rupees(balance)}</span></h3>
         <div className="head-actions">
           <button className="btn small ghost" onClick={() => setAdv("REPAID")} disabled={balance <= 0}>Paid back</button>
-          <button className="btn small primary" onClick={() => setAdv("GIVEN")}><Plus size={16} /> Give money</button>
+          <button className="btn small primary" onClick={() => setAdv("GIVEN")}><Plus size={16} /> Give advance</button>
         </div>
       </div>
       <AdvanceLedger employeeId={employee.id} employees={staff} />
       {employee.notes && <p className="muted">{employee.notes}</p>}
       {edit && <EmployeeForm employee={employee} onClose={() => setEdit(false)} />}
+      {payKept && <PayKeptForm employees={staff} employeeId={employee.id} onClose={() => setPayKept(false)} />}
       {adv && <AdvanceForm employees={staff} employeeId={employee.id} kind={adv} onClose={() => setAdv(null)} />}
     </Modal>
   );

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { dueBreakdown, salaryDue, splitMoney } from "../src/domain/dues";
+import { dueBreakdown, salaryDue } from "../src/domain/dues";
 import { computePay, markPaidRecords, undoPaidRecords } from "../src/domain/payroll";
 import type { Data, Employee, SalaryPayment } from "../src/types";
 
@@ -54,6 +54,17 @@ describe("salary kept with the owner", () => {
     expect(salaryDue(d, "E1")).toBe(0);
   });
 
+  it("an advance stays separate from kept salary and is cut from the next salary", () => {
+    const d = base();
+    payMonth(d, "2026-09", 10000); // keeps 5,000 with the owner
+    d.advances.push({ id: "a1", updatedAt: T, employeeId: "E1", date: "2026-10-10", kind: "GIVEN", amount: 500, note: "", month: "" });
+    expect(salaryDue(d, "E1")).toBe(5000); // the 500 advance did not touch it
+    const oct = payMonth(d, "2026-10", 9500); // Oct net 14,500 after the 500 cut; keeps 5,000 again
+    expect(oct.recovery).toBe(500);
+    expect(oct.net).toBe(14500);
+    expect(salaryDue(d, "E1")).toBe(10000);
+  });
+
   it("the held amount is after the advance cut", () => {
     const d = base();
     d.advances.push({ id: "a1", updatedAt: T, employeeId: "E1", date: "2026-09-02", kind: "GIVEN", amount: 3000, note: "", month: "" });
@@ -62,9 +73,4 @@ describe("salary kept with the owner", () => {
     expect(p.held).toBe(12000);
   });
 
-  it("splits money between salary due and a new advance", () => {
-    expect(splitMoney(3000, 10000)).toEqual({ fromDue: 3000, advance: 0 });
-    expect(splitMoney(12000, 10000)).toEqual({ fromDue: 10000, advance: 2000 });
-    expect(splitMoney(5000, 0)).toEqual({ fromDue: 0, advance: 5000 });
-  });
 });

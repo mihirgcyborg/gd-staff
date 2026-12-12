@@ -1,10 +1,10 @@
 import { HandCoins, PiggyBank, Plus, Trash2 } from "lucide-react";
-import { dueBreakdown, salaryDue, splitMoney } from "../domain/dues";
+import { dueBreakdown, salaryDue } from "../domain/dues";
 import { useMemo, useState } from "react";
 import { todayIso, shortDate, monthLabel } from "../domain/dates";
 import { advanceBalance } from "../domain/payroll";
-import { newId, remove, save, saveMany, useStore } from "../store";
-import type { Advance, AdvanceKind, Employee, SalaryPayment } from "../types";
+import { newId, remove, save, useStore } from "../store";
+import type { Advance, AdvanceKind, Employee } from "../types";
 import { Avatar, byName, Empty, Field, liveRows, Modal, num, rupees } from "../ui";
 
 const KIND_LABEL: Record<AdvanceKind, string> = { GIVEN: "Advance given", REPAID: "Paid back", RECOVERED: "Cut from salary" };
@@ -23,26 +23,18 @@ export function AdvanceForm({ employees, employeeId, kind, onClose }: { employee
   const tooMuch = kind === "REPAID" && amt > balance;
   const person = employees.find((e) => e.id === emp);
   const due = emp && kind === "GIVEN" ? salaryDue(data, emp) : 0;
-  const split = splitMoney(amt, due);
 
   function submit(e: React.FormEvent) {
     e.preventDefault();
     if (!emp || amt <= 0 || tooMuch) return;
-    const what = kind === "REPAID" ? `Record ${rupees(amt)} paid back by ${person?.name}?`
-      : split.fromDue && split.advance ? `Give ${rupees(amt)} to ${person?.name}: ${rupees(split.fromDue)} from salary due and ${rupees(split.advance)} as a new advance?`
-      : split.fromDue ? `Give ${person?.name} ${rupees(amt)} from their salary due?`
-      : `Give ${rupees(amt)} advance to ${person?.name}?`;
-    if (!confirm(what)) return;
-    const salaryPayments: SalaryPayment[] = split.fromDue > 0
-      ? [{ id: newId("SAL"), updatedAt: "", employeeId: emp, date, amount: split.fromDue, via, note: note.trim() }] : [];
-    const adv = kind === "REPAID" ? amt : split.advance;
-    const rows: Advance[] = adv > 0 ? [{ id: newId("ADV"), updatedAt: "", employeeId: emp, date, kind, amount: adv, note: [via, note.trim()].filter(Boolean).join(" · "), month: "" }] : [];
-    saveMany({ salaryPayments, advances: rows });
+    const verb = kind === "GIVEN" ? `Give ${rupees(amt)} advance to` : `Record ${rupees(amt)} paid back by`;
+    if (!confirm(`${verb} ${person?.name}?`)) return;
+    save("advances", [{ id: newId("ADV"), updatedAt: "", employeeId: emp, date, kind, amount: amt, note: [via, note.trim()].filter(Boolean).join(" · "), month: "" }]);
     onClose();
   }
 
   return (
-    <Modal title={kind === "GIVEN" ? "Give money" : "Advance paid back"} onClose={onClose}>
+    <Modal title={kind === "GIVEN" ? "Give advance" : "Advance paid back"} onClose={onClose}>
       <form onSubmit={submit} className="form">
         <Field label="Employee">
           <select value={emp} onChange={(e) => setEmp(e.target.value)} required disabled={!!employeeId}>
@@ -50,7 +42,7 @@ export function AdvanceForm({ employees, employeeId, kind, onClose }: { employee
             {employees.map((e) => <option key={e.id} value={e.id}>{e.name}</option>)}
           </select>
         </Field>
-        {emp && kind === "GIVEN" && due > 0 && <p className="info-box"><PiggyBank size={16} /> <span>{person?.name} has <b>{rupees(due)}</b> salary due. Money given comes out of that first{amt > 0 && <>: {rupees(split.fromDue)} from salary due{split.advance > 0 && <>, {rupees(split.advance)} as a new advance</>}</>}.</span></p>}
+        {emp && kind === "GIVEN" && due > 0 && <p className="muted small">{person?.name}'s kept salary ({rupees(due)}) is not touched. This advance is cut from salary on Payroll.</p>}
         {emp && (kind === "REPAID" || balance > 0) && <p className="muted">Advance owed now: <b>{rupees(balance)}</b></p>}
         <div className="row2">
           <Field label="Amount (₹)">
@@ -65,6 +57,54 @@ export function AdvanceForm({ employees, employeeId, kind, onClose }: { employee
           </div>
         </Field>
         <Field label="Note (optional)"><input value={note} onChange={(e) => setNote(e.target.value)} maxLength={200} placeholder={kind === "GIVEN" ? "e.g. family function" : ""} /></Field>
+        <div className="actions">
+          <button type="button" className="btn ghost" onClick={onClose}>Cancel</button>
+          <button className="btn primary" disabled={!emp || amt <= 0 || tooMuch}>Save</button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
+export function PayKeptForm({ employees, employeeId, onClose }: { employees: Employee[]; employeeId?: string; onClose: () => void }) {
+  const data = useStore((s) => s.data);
+  const withDue = employees.filter((e) => e.id === employeeId || salaryDue(data, e.id) > 0);
+  const [emp, setEmp] = useState(employeeId ?? (withDue.length === 1 ? withDue[0].id : ""));
+  const [date, setDate] = useState(todayIso());
+  const [amount, setAmount] = useState("");
+  const [via, setVia] = useState("Cash");
+  const [note, setNote] = useState("");
+  const due = emp ? salaryDue(data, emp) : 0;
+  const amt = num(amount);
+  const tooMuch = amt > due;
+  const person = employees.find((e) => e.id === emp);
+  function submit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!emp || amt <= 0 || tooMuch) return;
+    if (!confirm(`Pay ${person?.name} ${rupees(amt)} out of their kept salary? ${rupees(Math.round((due - amt) * 100) / 100)} stays with you.`)) return;
+    save("salaryPayments", [{ id: newId("SAL"), updatedAt: "", employeeId: emp, date, amount: amt, via, note: note.trim() }]);
+    onClose();
+  }
+  return (
+    <Modal title="Pay out kept salary" onClose={onClose}>
+      <form onSubmit={submit} className="form">
+        <Field label="Employee">
+          <select value={emp} onChange={(e) => setEmp(e.target.value)} required disabled={!!employeeId}>
+            <option value="">Choose…</option>
+            {withDue.map((e) => <option key={e.id} value={e.id}>{e.name}</option>)}
+          </select>
+        </Field>
+        {emp && <p className="muted">Kept with you now: <b>{rupees(due)}</b></p>}
+        <div className="row2">
+          <Field label="Amount (₹)"><input inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value.replace(/[^\d.]/g, ""))} required autoFocus /></Field>
+          <Field label="Date"><input type="date" value={date} onChange={(e) => setDate(e.target.value)} required /></Field>
+        </div>
+        {emp && due > 0 && <div className="chips"><button type="button" className="chip" onClick={() => setAmount(String(due))}>All {rupees(due)}</button></div>}
+        {tooMuch && <p className="error">Only {rupees(due)} is kept with you. For more, give an advance instead.</p>}
+        <Field label="Paid by">
+          <div className="seg">{["Cash", "UPI", "Bank"].map((v) => <button type="button" key={v} className={via === v ? "on" : ""} onClick={() => setVia(v)}>{v}</button>)}</div>
+        </Field>
+        <Field label="Note (optional)"><input value={note} onChange={(e) => setNote(e.target.value)} maxLength={200} /></Field>
         <div className="actions">
           <button type="button" className="btn ghost" onClick={onClose}>Cancel</button>
           <button className="btn primary" disabled={!emp || amt <= 0 || tooMuch}>Save</button>
@@ -89,7 +129,7 @@ export function DueDetail({ employeeId }: { employeeId: string }) {
       ))}
       {payments.map((p) => (
         <li key={p.id}>
-          <div><b>Paid from salary due</b><small>{shortDate(p.date)} · {p.via}{p.note && ` · ${p.note}`}</small></div>
+          <div><b>Paid out of kept salary</b><small>{shortDate(p.date)} · {p.via}{p.note && ` · ${p.note}`}</small></div>
           <span className="amt pos">−{rupees(p.amount)}</span>
           <button className="icon-btn" aria-label="Delete payment" onClick={() => confirm(`Delete this ${rupees(p.amount)} payment? Salary due goes back up.`) && remove("salaryPayments", p)}><Trash2 size={16} /></button>
         </li>
@@ -130,6 +170,7 @@ export function Advances() {
   const { employees, advances } = data;
   const [form, setForm] = useState<null | { kind: "GIVEN" | "REPAID"; employeeId?: string }>(null);
   const [openDue, setOpenDue] = useState<string | null>(null);
+  const [payKept, setPayKept] = useState<null | { employeeId?: string }>(null);
   const staff = useMemo(() => liveRows(employees).sort(byName), [employees]);
   const balances = staff.map((e) => ({ e, bal: advanceBalance(advances, e.id) })).filter((x) => x.bal !== 0);
   const total = balances.reduce((s, x) => s + x.bal, 0);
@@ -145,7 +186,8 @@ export function Advances() {
         </div>
         <div className="head-actions">
           <button className="btn ghost" onClick={() => setForm({ kind: "REPAID" })}><HandCoins size={18} /> Paid back</button>
-          <button className="btn primary" onClick={() => setForm({ kind: "GIVEN" })}><Plus size={18} /> Give money</button>
+          <button className="btn ghost" onClick={() => setPayKept({})} disabled={!dueTotal}><PiggyBank size={18} /> Pay out kept</button>
+          <button className="btn primary" onClick={() => setForm({ kind: "GIVEN" })}><Plus size={18} /> Give advance</button>
         </div>
       </header>
 
@@ -161,7 +203,7 @@ export function Advances() {
                     <Avatar name={e.name} />
                     <div className="grow"><b>{e.name}</b><small>{months.length ? months.join(", ") : "—"} · tap for details</small></div>
                     <span className="amt neg">{rupees(due)}</span>
-                    <button className="btn small ghost" onClick={(ev) => { ev.stopPropagation(); setForm({ kind: "GIVEN", employeeId: e.id }); }}>Pay</button>
+                    <button className="btn small ghost" onClick={(ev) => { ev.stopPropagation(); setPayKept({ employeeId: e.id }); }}>Pay out</button>
                   </div>
                   {openDue === e.id && <div className="indent"><DueDetail employeeId={e.id} /></div>}
                 </li>
@@ -192,6 +234,7 @@ export function Advances() {
         <AdvanceLedger employees={staff} />
       </section>
 
+      {payKept && <PayKeptForm employees={staff} employeeId={payKept.employeeId} onClose={() => setPayKept(null)} />}
       {form && <AdvanceForm employees={staff} kind={form.kind} employeeId={form.employeeId} onClose={() => setForm(null)} />}
     </div>
   );
