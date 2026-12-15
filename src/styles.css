@@ -238,3 +238,8 @@ button.stat { cursor: pointer; }
 .check { display: flex; gap: 10px; align-items: flex-start; font-size: 0.9rem; cursor: pointer; }
 .check input { width: 20px; height: 20px; margin-top: 1px; flex: none; accent-color: var(--brand); }
 .pay-summary small { display: block; }
+.btn.danger { color: var(--absent); border-color: #f3c2c2; }
+.danger-zone { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; border-top: 1px dashed var(--line); padding-top: 12px; margin-top: 4px; }
+.danger-zone b { flex: 1 0 100%; font-size: 0.9rem; }
+.danger-zone small { flex: 1 0 100%; }
+.ledger li.clickable { cursor: pointer; }

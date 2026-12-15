@@ -1,5 +1,5 @@
 import { CalendarDays, CalendarOff, CheckCheck, ChevronLeft, ChevronRight, List, PartyPopper } from "lucide-react";
-import { HolidayModal, LeaveModal } from "./Leave";
+import { HolidayModal, LeaveList, LeaveModal } from "./Leave";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { dateLabel, monthDates, monthLabel, monthOf, shiftDate, shiftMonth, todayIso } from "../domain/dates";
 import { attendanceId, employedDates, isEmployedIn } from "../domain/payroll";
@@ -180,7 +180,14 @@ export function Attendance() {
         </div>
       </header>
       {view === "day"
-        ? <DayView date={date} setDate={setDate} staff={staff} attendance={attendance} />
+        ? <>
+            <DayView date={date} setDate={setDate} staff={staff} attendance={attendance} />
+            <section className="card">
+              <h3>Leave now and coming up</h3>
+              <LeaveList employees={staff} upcomingOnly />
+              <p className="muted small">Tap a leave to extend, shorten, change pay or cancel it.</p>
+            </section>
+          </>
         : <MonthView month={month} setMonth={setMonth} staff={staff} attendance={attendance} openDay={(d) => { setDate(d); setView("day"); }} />}
       {modal === "leave" && <LeaveModal employees={staff.filter((e) => !e.left || e.left >= todayIso())} onClose={() => setModal(null)} />}
       {modal === "holiday" && <HolidayModal employees={staff} onClose={() => setModal(null)} />}

@@ -1,17 +1,18 @@
-import { Pencil, Phone, Plus, UserPlus } from "lucide-react";
+import { Pencil, Phone, Plus, RotateCcw, Trash2, UserPlus } from "lucide-react";
 import { useMemo, useState } from "react";
 import { monthOf, todayIso } from "../domain/dates";
 import { advanceBalance, summarizeAttendance } from "../domain/payroll";
 import { newId, save, useStore } from "../store";
-import type { Employee } from "../types";
+import type { Data, Employee } from "../types";
 import { Avatar, byName, Empty, Field, liveRows, Modal, num, rupees } from "../ui";
 import { AdvanceForm, AdvanceLedger, DueDetail, PayKeptForm } from "./Advances";
-import { LeaveModal } from "./Leave";
+import { LeaveList, LeaveModal } from "./Leave";
 import { salaryDue } from "../domain/dues";
 
 export const isCurrent = (e: Employee, today = todayIso()) => !e.deleted && (!e.left || e.left >= today);
 
-function EmployeeForm({ employee, onClose }: { employee?: Employee; onClose: () => void }) {
+function EmployeeForm({ employee, onClose, onDeleted }: { employee?: Employee; onClose: () => void; onDeleted?: () => void }) {
+  const data = useStore((s) => s.data);
   const [f, setF] = useState({
     name: employee?.name ?? "", phone: employee?.phone ?? "", role: employee?.role ?? "",
     salary: employee ? String(employee.salary) : "", joined: employee?.joined ?? todayIso(),
@@ -54,6 +55,16 @@ function EmployeeForm({ employee, onClose }: { employee?: Employee; onClose: () 
           <button type="button" className="btn ghost" onClick={onClose}>Cancel</button>
           <button className="btn primary">{employee ? "Save" : "Add"}</button>
         </div>
+        {employee && (
+          <div className="danger-zone">
+            <b>Remove from staff</b>
+            {!employee.left && (
+              <button type="button" className="btn ghost small" onClick={() => markLeft(employee, data, onClose)}>Mark as left today</button>
+            )}
+            <button type="button" className="btn ghost small danger" onClick={() => deleteEmployee(employee, data, onDeleted ?? onClose)}><Trash2 size={14} /> Delete</button>
+            <small>"Left" keeps their history and payslips (best when they worked here). Delete is for someone added by mistake; it can be restored from the Staff list.</small>
+          </div>
+        )}
       </form>
     </Modal>
   );
@@ -105,13 +116,42 @@ function EmployeeDetail({ employee, onClose, staff }: { employee: Employee; onCl
         </div>
       </div>
       <AdvanceLedger employeeId={employee.id} employees={staff} />
+      <div className="section-head"><h3>Leave</h3></div>
+      <LeaveList employees={staff} employeeId={employee.id} />
       {employee.notes && <p className="muted">{employee.notes}</p>}
-      {edit && <EmployeeForm employee={employee} onClose={() => setEdit(false)} />}
+      {edit && <EmployeeForm employee={employee} onClose={() => setEdit(false)} onDeleted={onClose} />}
       {leave && <LeaveModal employees={staff} employeeId={employee.id} onClose={() => setLeave(false)} />}
       {payKept && <PayKeptForm employees={staff} employeeId={employee.id} onClose={() => setPayKept(false)} />}
       {adv && <AdvanceForm employees={staff} employeeId={employee.id} kind={adv} onClose={() => setAdv(null)} />}
     </Modal>
   );
+}
+
+function moneyBlock(e: Employee, data: Data): string | null {
+  const adv = advanceBalance(data.advances, e.id), due = salaryDue(data, e.id);
+  if (adv > 0) return `${e.name} still owes an advance of ${rupees(adv)}. Record it as paid back (or cut it from salary) first.`;
+  if (due > 0) return `You still have ${rupees(due)} of ${e.name}'s salary kept with you. Pay it out first.`;
+  return null;
+}
+
+function markLeft(e: Employee, data: Data, done: () => void) {
+  const today = todayIso();
+  const block = moneyBlock(e, data);
+  if (!confirm(`Mark ${e.name} as left today (${today})? They stop showing in attendance from tomorrow. Their history and payslips stay.${block ? `\n\nNote: ${block}` : ""}`)) return;
+  save("employees", [{ ...e, left: today }]);
+  done();
+}
+
+function deleteEmployee(e: Employee, data: Data, done: () => void) {
+  const block = moneyBlock(e, data);
+  if (block) return alert(`Can't delete yet. ${block}`);
+  const paidMonths = data.payrolls.filter((p) => !p.deleted && p.employeeId === e.id && p.status === "PAID").length;
+  const msg = paidMonths
+    ? `${e.name} has ${paidMonths} paid month(s). Deleting hides them and their payslips everywhere. "Mark as left" is usually better.\n\nDelete ${e.name} anyway? You can restore them later from the Staff list.`
+    : `Delete ${e.name}? You can restore them later from the Staff list.`;
+  if (!confirm(msg)) return;
+  save("employees", [{ ...e, deleted: true }]);
+  done();
 }
 
 export function Staff() {
@@ -124,6 +164,8 @@ export function Staff() {
   const all = useMemo(() => liveRows(employees).sort(byName), [employees]);
   const shown = all.filter((e) => (showPast || isCurrent(e)) && (!q || `${e.name} ${e.role} ${e.phone}`.toLowerCase().includes(q.toLowerCase())));
   const pastCount = all.filter((e) => !isCurrent(e)).length;
+  const deletedStaff = employees.filter((e) => e.deleted).sort(byName);
+  const [showDeleted, setShowDeleted] = useState(false);
   const open = all.find((e) => e.id === openId);
 
   return (
@@ -158,6 +200,23 @@ export function Staff() {
       </section>
       {pastCount > 0 && (
         <button className="btn ghost small" onClick={() => setShowPast(!showPast)}>{showPast ? "Hide" : "Show"} {pastCount} past staff</button>
+      )}
+      {deletedStaff.length > 0 && (
+        <button className="btn ghost small" onClick={() => setShowDeleted(!showDeleted)}>{showDeleted ? "Hide" : "Show"} {deletedStaff.length} deleted</button>
+      )}
+      {showDeleted && deletedStaff.length > 0 && (
+        <section className="card">
+          <h3>Deleted staff</h3>
+          <ul className="list">
+            {deletedStaff.map((e) => (
+              <li key={e.id}>
+                <Avatar name={e.name} />
+                <div className="grow"><b>{e.name}</b><small>{e.role || "Staff"} · {rupees(e.salary)}/month</small></div>
+                <button className="btn small ghost" onClick={() => confirm(`Restore ${e.name}? Their attendance and payroll history come back too.`) && save("employees", [{ ...e, deleted: false }])}><RotateCcw size={14} /> Restore</button>
+              </li>
+            ))}
+          </ul>
+        </section>
       )}
       {adding && <EmployeeForm onClose={() => setAdding(false)} />}
       {open && <EmployeeDetail employee={open} staff={all} onClose={() => setOpenId(null)} />}

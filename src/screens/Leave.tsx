@@ -1,10 +1,11 @@
 import { useMemo, useState } from "react";
-import { dateLabel, shortDate, todayIso } from "../domain/dates";
-import { datesBetween, HOLIDAY_PREFIX, planLeave } from "../domain/leave";
+import { dateLabel, shiftDate, shortDate, todayIso } from "../domain/dates";
+import { datesBetween, HOLIDAY_PREFIX, leaveRuns, planLeave, planLeaveEdit, type LeaveRun } from "../domain/leave";
 import { DAY_BASIS } from "../domain/payroll";
 import { save, useStore } from "../store";
 import type { AttendanceStatus, Employee } from "../types";
-import { Field, Modal, rupees } from "../ui";
+import { Empty, Field, liveRows, Modal, rupees } from "../ui";
+import { Pencil } from "lucide-react";
 
 function Summary({ plan, what }: { plan: ReturnType<typeof planLeave>; what: string }) {
   const parts = [
@@ -20,23 +21,52 @@ function Summary({ plan, what }: { plan: ReturnType<typeof planLeave>; what: str
   );
 }
 
-export function LeaveModal({ employees, employeeId, onClose }: { employees: Employee[]; employeeId?: string; onClose: () => void }) {
+export function LeaveModal({ employees, employeeId, run, onClose }: { employees: Employee[]; employeeId?: string; run?: LeaveRun; onClose: () => void }) {
   const data = useStore((s) => s.data);
-  const [emp, setEmp] = useState(employeeId ?? "");
-  const [from, setFrom] = useState(todayIso());
-  const [to, setTo] = useState(todayIso());
-  const [status, setStatus] = useState<AttendanceStatus>("Absent");
-  const [reason, setReason] = useState("");
+  const today = todayIso();
+  const [emp, setEmp] = useState(run?.employeeId ?? employeeId ?? "");
+  const [from, setFrom] = useState(run?.from ?? today);
+  const [to, setTo] = useState(run?.to ?? today);
+  const [status, setStatus] = useState<AttendanceStatus>(run?.status ?? "Absent");
+  const [reason, setReason] = useState(run?.reason ?? "");
   const [overwrite, setOverwrite] = useState(false);
   const person = employees.find((e) => e.id === emp);
   const dates = datesBetween(from, to);
-  const plan = useMemo(() => planLeave(data, person ? [person] : [], dates, status, reason.trim(), overwrite), [data, person, from, to, status, reason, overwrite]);
+  const plan = useMemo(
+    () => (run && person ? planLeaveEdit(data, person, run, from, to, status, reason.trim(), overwrite, today)
+      : { ...planLeave(data, person ? [person] : [], dates, status, reason.trim(), overwrite), removed: [], backToPresent: 0 }),
+    [data, person, run, from, to, status, reason, overwrite, today],
+  );
   const marked = overwrite ? plan.changedDays : plan.keptDays;
-  const cut = status === "Absent" && person ? (person.salary / DAY_BASIS) * plan.records.length : 0;
+  const cut = status === "Absent" && person ? (person.salary / DAY_BASIS) * (run ? dates.length - plan.paidMonthDays : plan.records.length) : 0;
+  const hasChanges = plan.records.length > 0 || plan.removed.length > 0;
+
+  function cancelLeave() {
+    if (!run || !person) return;
+    const all = planLeaveEdit(data, person, run, run.from, "", status, reason, false, today);
+    const past = all.backToPresent, future = all.removed.length - past;
+    if (!all.removed.length) return alert("This leave is in a month that's already paid, so it can't be changed.");
+    if (!confirm(`Cancel ${person.name}'s leave (${shortDate(run.from)} to ${shortDate(run.to)})?${past ? ` ${past} past day(s) become Present.` : ""}${future ? ` ${future} upcoming day(s) become unmarked.` : ""}`)) return;
+    save("attendance", all.removed);
+    onClose();
+  }
 
   function submit(e: React.FormEvent) {
     e.preventDefault();
-    if (!person || !plan.records.length || !reason.trim()) return;
+    if (!person || !hasChanges || !reason.trim()) return;
+    if (run) {
+      const bits = [
+        plan.newDays && `${plan.newDays} day(s) added`,
+        plan.backToPresent && `${plan.backToPresent} past day(s) back to Present`,
+        plan.removed.length - plan.backToPresent && `${plan.removed.length - plan.backToPresent} upcoming day(s) removed`,
+        plan.changedDays && `${plan.changedDays} other marked day(s) changed`,
+      ].filter(Boolean);
+      if (!confirm(`Change ${person.name}'s leave to ${shortDate(from)} – ${shortDate(to)} (${status === "Absent" ? "no pay" : "paid"})?${bits.length ? `\n${bits.join(", ")}.` : ""}`)) return;
+      save("attendance", [...plan.records, ...plan.removed]);
+      onClose();
+      return;
+    }
+    if (!plan.records.length) return;
     const msg = `Mark ${person.name} ${status === "Absent" ? "Absent (no pay)" : "Paid Off"} for ${plan.records.length} day(s), ${shortDate(from)} to ${shortDate(to)}?`
       + (plan.changedDays ? ` ${plan.changedDays} already-marked day(s) will change.` : "")
       + (cut ? ` About ${rupees(Math.round(cut))} will be cut from salary.` : "");
@@ -46,10 +76,10 @@ export function LeaveModal({ employees, employeeId, onClose }: { employees: Empl
   }
 
   return (
-    <Modal title="Mark leave" onClose={onClose}>
+    <Modal title={run ? "Edit leave" : "Mark leave"} onClose={onClose}>
       <form className="form" onSubmit={submit}>
         <Field label="Employee">
-          <select value={emp} onChange={(e) => setEmp(e.target.value)} required disabled={!!employeeId}>
+          <select value={emp} onChange={(e) => setEmp(e.target.value)} required disabled={!!employeeId || !!run}>
             <option value="">Choose…</option>
             {employees.map((e) => <option key={e.id} value={e.id}>{e.name}</option>)}
           </select>
@@ -68,7 +98,24 @@ export function LeaveModal({ employees, employeeId, onClose }: { employees: Empl
           <input value={reason} onChange={(e) => setReason(e.target.value)} maxLength={300} required placeholder="e.g. went to village, wedding, sick" />
         </Field>
         <div className="chips">{["Went to village", "Family function", "Sick", "Festival"].map((r) => <button type="button" key={r} className="chip" onClick={() => setReason(r)}>{r}</button>)}</div>
-        {person && dates.length > 0 && (
+        {run && person && (
+          <div className="pay-summary">
+            <div className="total"><span>{dates.length} day(s) of leave</span><b>{shortDate(from)} – {shortDate(to)}</b></div>
+            {plan.newDays > 0 && <small>+{plan.newDays} day(s) added</small>}
+            {plan.backToPresent > 0 && <small>{plan.backToPresent} past day(s) go back to Present</small>}
+            {plan.removed.length - plan.backToPresent > 0 && <small>{plan.removed.length - plan.backToPresent} upcoming day(s) removed</small>}
+            {plan.paidMonthDays > 0 && <small>{plan.paidMonthDays} day(s) in a paid month are not changed</small>}
+            {!hasChanges && <small>No changes yet. Change the dates, pay or reason.</small>}
+          </div>
+        )}
+        {run && person && marked > 0 && (
+          <label className="check">
+            <input type="checkbox" checked={overwrite} onChange={(e) => setOverwrite(e.target.checked)} />
+            <span>{overwrite ? `Changing ${marked} other day(s) already marked` : `${marked} other day(s) in this range are already marked (e.g. Present) and are kept. Tick to change them too.`}</span>
+          </label>
+        )}
+        {run && cut > 0 && <p className="muted small">With this leave, about {rupees(Math.round(cut))} is cut from salary ({dates.length - plan.paidMonthDays} × {rupees(Math.round((person!.salary / DAY_BASIS) * 100) / 100)}).</p>}
+        {!run && person && dates.length > 0 && (
           <>
             <Summary plan={plan} what={`${dates.length} day(s) · will mark`} />
             {marked > 0 && (
@@ -81,8 +128,9 @@ export function LeaveModal({ employees, employeeId, onClose }: { employees: Empl
           </>
         )}
         <div className="actions">
-          <button type="button" className="btn ghost" onClick={onClose}>Cancel</button>
-          <button className="btn primary" disabled={!person || !plan.records.length || !reason.trim()}>Save leave</button>
+          {run && <button type="button" className="btn ghost danger" onClick={cancelLeave}>Cancel this leave</button>}
+          <button type="button" className="btn ghost" onClick={onClose}>Close</button>
+          <button className="btn primary" disabled={!person || !hasChanges || !reason.trim()}>{run ? "Save changes" : "Save leave"}</button>
         </div>
       </form>
     </Modal>
@@ -127,3 +175,41 @@ export function HolidayModal({ employees, onClose }: { employees: Employee[]; on
     </Modal>
   );
 }
+
+// Leaves to show: every leave of one person, or everyone's current and
+// upcoming leave. Tap one to extend, shorten, change or cancel it.
+export function LeaveList({ employees, employeeId, upcomingOnly }: { employees: Employee[]; employeeId?: string; upcomingOnly?: boolean }) {
+  const data = useStore((s) => s.data);
+  const [editing, setEditing] = useState<LeaveRun | null>(null);
+  const today = todayIso();
+  const names = new Map(employees.map((e) => [e.id, e.name]));
+  const runs = employees
+    .filter((e) => !employeeId || e.id === employeeId)
+    .flatMap((e) => leaveRuns(liveRows(data.attendance), e.id))
+    .filter((r) => !upcomingOnly || r.to >= today)
+    .filter((r) => upcomingOnly || r.to >= shiftDate(today, -92))
+    .sort((a, b) => (upcomingOnly ? a.from.localeCompare(b.from) : b.from.localeCompare(a.from)));
+  if (!runs.length) return <Empty>{upcomingOnly ? "Nobody is on leave or has leave coming up." : "No leave in the last 3 months."}</Empty>;
+  return (
+    <>
+      <ul className="ledger">
+        {runs.map((r) => {
+          const n = r.days.length;
+          const now = r.from <= today && r.to >= today;
+          return (
+            <li key={`${r.employeeId}|${r.from}`} className="clickable" onClick={() => setEditing(r)}>
+              <div>
+                <b>{!employeeId && `${names.get(r.employeeId)} · `}{shortDate(r.from)}{r.to !== r.from && ` – ${shortDate(r.to)}`}</b>
+                <small>{n} day{n > 1 ? "s" : ""} · {r.status === "Absent" ? "no pay" : "paid"}{r.reason && ` · ${r.reason}`}</small>
+              </div>
+              {now ? <span className="tag info">On leave</span> : r.from > today ? <span className="tag">Upcoming</span> : null}
+              <span className="icon-btn" aria-hidden><Pencil size={16} /></span>
+            </li>
+          );
+        })}
+      </ul>
+      {editing && <LeaveModal employees={employees} run={editing} onClose={() => setEditing(null)} />}
+    </>
+  );
+}
+

@@ -64,3 +64,75 @@ export function leaveUntil(attendance: Attendance[], employeeId: string, today: 
   while (away(shiftDate(d, 1))) d = shiftDate(d, 1);
   return d;
 }
+
+export interface LeaveRun {
+  employeeId: string;
+  from: string;
+  to: string;
+  status: AttendanceStatus; // Absent or Paid Off
+  reason: string;
+  days: Attendance[];
+}
+
+// Consecutive Absent / Paid Off days with the same status and reason form
+// one leave. Holidays aren't leave and are left out.
+export function leaveRuns(attendance: Attendance[], employeeId: string): LeaveRun[] {
+  const rows = attendance
+    .filter((a) => !a.deleted && a.employeeId === employeeId && (a.status === "Absent" || a.status === "Paid Off") && !a.reason.startsWith(HOLIDAY_PREFIX))
+    .sort((a, b) => a.date.localeCompare(b.date));
+  const runs: LeaveRun[] = [];
+  for (const a of rows) {
+    const last = runs[runs.length - 1];
+    if (last && last.status === a.status && last.reason === a.reason && shiftDate(last.to, 1) === a.date) {
+      last.to = a.date;
+      last.days.push(a);
+    } else {
+      runs.push({ employeeId, from: a.date, to: a.date, status: a.status, reason: a.reason, days: [a] });
+    }
+  }
+  return runs;
+}
+
+export interface LeaveEdit extends LeavePlan {
+  removed: Attendance[]; // days dropped from the leave
+  backToPresent: number; // of those, past days marked Present again
+}
+
+// Change an existing leave: new dates / type / reason. Days that drop out of
+// the leave become Present if they're already past (the person came back and
+// worked) and unmarked if they're still ahead. Paid months are never touched.
+export function planLeaveEdit(
+  data: Pick<Data, "attendance" | "payrolls">,
+  employee: Employee,
+  run: LeaveRun,
+  from: string,
+  to: string,
+  status: AttendanceStatus,
+  reason: string,
+  overwrite: boolean,
+  today: string,
+): LeaveEdit {
+  const dates = datesBetween(from, to);
+  const inNew = new Set(dates);
+  const runIds = new Set(run.days.map((d) => d.id));
+  // The leave's own days are always rewritten; other marked days need `overwrite`.
+  const others = { ...data, attendance: data.attendance.filter((a) => !runIds.has(a.id)) };
+  const plan = planLeave(others, [employee], dates, status, reason, overwrite);
+  // Days of the old leave that stay exactly the same aren't re-saved.
+  const unchanged = new Set(run.days.filter((d) => inNew.has(d.date) && d.status === status && d.reason === reason).map((d) => d.id));
+  const records = plan.records.filter((r) => !unchanged.has(r.id));
+  const removed: Attendance[] = [];
+  let backToPresent = 0;
+  for (const d of run.days) {
+    if (inNew.has(d.date) || isPaidMonth(data, employee.id, d.date)) continue;
+    if (d.date <= today) {
+      removed.push({ ...d, status: "Present", reason: "", updatedAt: "" });
+      backToPresent++;
+    } else {
+      removed.push({ ...d, deleted: true, updatedAt: "" });
+    }
+  }
+  // Days that were already part of this leave aren't "added".
+  const newDays = plan.newDays - run.days.filter((d) => inNew.has(d.date)).length;
+  return { ...plan, records, newDays: Math.max(0, newDays), removed, backToPresent };
+}
